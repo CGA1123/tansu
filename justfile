@@ -428,6 +428,8 @@ broker-memory profile="profiling": (build profile "dynostore") (tansu-broker pro
 
 broker-null profile="profiling": (build profile "default") (tansu-broker profile "--storage-engine=null://")
 
+broker-slack profile="dev": (build profile "slack") (tansu-broker profile "--storage-engine=slack://workspace")
+
 clean-tansu-db:
     rm -f tansu.db*
 

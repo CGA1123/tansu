@@ -199,6 +199,9 @@ mod dynostore;
 
 mod null;
 
+#[cfg(feature = "slack")]
+pub mod slack;
+
 #[cfg(feature = "postgres")]
 mod pg;
 
@@ -1556,6 +1559,7 @@ impl<T> From<tokio_postgres::error::Error> for UpdateError<T> {
         feature = "dynostore",
         feature = "libsql",
         feature = "postgres",
+        feature = "slack",
         feature = "slatedb",
         feature = "turso"
     )),
@@ -1575,6 +1579,9 @@ pub enum StorageContainer {
 
     #[cfg(feature = "slatedb")]
     Slate(slate::Engine),
+
+    #[cfg(feature = "slack")]
+    Slack(slack::Engine),
 
     #[cfg(feature = "turso")]
     Turso(limbo::Engine),
@@ -1597,6 +1604,9 @@ impl Debug for StorageContainer {
 
             #[cfg(feature = "libsql")]
             Self::Lite(_) => f.debug_tuple(stringify!(StorageContainer::Lite)).finish(),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(_) => f.debug_tuple(stringify!(StorageContainer::Slack)).finish(),
 
             #[cfg(feature = "slatedb")]
             Self::Slate(_) => f.debug_tuple(stringify!(StorageContainer::Slate)).finish(),
@@ -1837,6 +1847,28 @@ impl Builder<i32, String, Url, Url> {
                 message: self.storage.to_string(),
             }),
 
+            #[cfg(feature = "slack")]
+            "slack" => {
+                let token = std::env::var("SLACK_BOT_TOKEN").map_err(|_| {
+                    Error::Message(
+                        "SLACK_BOT_TOKEN environment variable is required for slack:// storage"
+                            .into(),
+                    )
+                })?;
+                Ok(StorageContainer::Slack(slack::Engine::new(
+                    self.cluster_id.clone(),
+                    self.node_id,
+                    self.advertised_listener.clone(),
+                    token,
+                )))
+            }
+
+            #[cfg(not(feature = "slack"))]
+            "slack" => Err(Error::FeatureNotEnabled {
+                feature: "slack".into(),
+                message: self.storage.to_string(),
+            }),
+
             #[cfg(feature = "turso")]
             "turso" => limbo::Engine::builder()
                 .storage(self.storage.clone())
@@ -1865,6 +1897,7 @@ impl Builder<i32, String, Url, Url> {
                 feature = "dynostore",
                 feature = "libsql",
                 feature = "postgres",
+                feature = "slack",
                 feature = "slatedb",
                 feature = "turso"
             )))]
@@ -1878,6 +1911,7 @@ impl Builder<i32, String, Url, Url> {
                 feature = "dynostore",
                 feature = "libsql",
                 feature = "postgres",
+                feature = "slack",
                 feature = "slatedb",
                 feature = "turso"
             ))]
@@ -1956,6 +1990,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.register_broker(broker_registration),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.register_broker(broker_registration),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.register_broker(broker_registration),
 
@@ -1990,6 +2027,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.incremental_alter_resource(resource),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.incremental_alter_resource(resource),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.incremental_alter_resource(resource),
 
@@ -2020,6 +2060,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.create_topic(topic, validate_only),
 
             Self::Null(engine) => engine.create_topic(topic, validate_only),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.create_topic(topic, validate_only),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.create_topic(topic, validate_only),
@@ -2055,6 +2098,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.delete_records(topics),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.delete_records(topics),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.delete_records(topics),
 
@@ -2086,6 +2132,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.delete_topic(topic),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.delete_topic(topic),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.delete_topic(topic),
 
@@ -2116,6 +2165,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.brokers(),
 
             Self::Null(engine) => engine.brokers(),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.brokers(),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.brokers(),
@@ -2152,6 +2204,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.produce(transaction_id, topition, batch),
 
             Self::Null(engine) => engine.produce(transaction_id, topition, batch),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.produce(transaction_id, topition, batch),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.produce(transaction_id, topition, batch),
@@ -2193,6 +2248,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.fetch(topition, offset, min_bytes, max_bytes, isolation),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.fetch(topition, offset, min_bytes, max_bytes, isolation),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => {
                 engine.fetch(topition, offset, min_bytes, max_bytes, isolation)
@@ -2225,6 +2283,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.offset_stage(topition),
 
             Self::Null(engine) => engine.offset_stage(topition),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.offset_stage(topition),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.offset_stage(topition),
@@ -2260,6 +2321,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.list_offsets(isolation_level, offsets),
 
             Self::Null(engine) => engine.list_offsets(isolation_level, offsets),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.list_offsets(isolation_level, offsets),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.list_offsets(isolation_level, offsets),
@@ -2297,6 +2361,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.offset_commit(group_id, retention_time_ms, offsets),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.offset_commit(group_id, retention_time_ms, offsets),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.offset_commit(group_id, retention_time_ms, offsets),
 
@@ -2327,6 +2394,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.committed_offset_topitions(group_id),
 
             Self::Null(engine) => engine.committed_offset_topitions(group_id),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.committed_offset_topitions(group_id),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.committed_offset_topitions(group_id),
@@ -2364,6 +2434,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.offset_fetch(group_id, topics, require_stable),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.offset_fetch(group_id, topics, require_stable),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.offset_fetch(group_id, topics, require_stable),
 
@@ -2394,6 +2467,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.metadata(topics),
 
             Self::Null(engine) => engine.metadata(topics),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.metadata(topics),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.metadata(topics),
@@ -2430,6 +2506,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.describe_config(name, resource, keys),
 
             Self::Null(engine) => engine.describe_config(name, resource, keys),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.describe_config(name, resource, keys),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.describe_config(name, resource, keys),
@@ -2469,6 +2548,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.describe_topic_partitions(topics, partition_limit, cursor),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.describe_topic_partitions(topics, partition_limit, cursor),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => {
                 engine.describe_topic_partitions(topics, partition_limit, cursor)
@@ -2506,6 +2588,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.list_groups(states_filter),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.list_groups(states_filter),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.list_groups(states_filter),
 
@@ -2539,6 +2624,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.delete_groups(group_ids),
 
             Self::Null(engine) => engine.delete_groups(group_ids),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.delete_groups(group_ids),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.delete_groups(group_ids),
@@ -2577,6 +2665,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.describe_groups(group_ids, include_authorized_operations),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.describe_groups(group_ids, include_authorized_operations),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => {
                 engine.describe_groups(group_ids, include_authorized_operations)
@@ -2614,6 +2705,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.update_group(group_id, detail, version),
 
             Self::Null(engine) => engine.update_group(group_id, detail, version),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.update_group(group_id, detail, version),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.update_group(group_id, detail, version),
@@ -2661,6 +2755,14 @@ impl Storage for StorageContainer {
             ),
 
             Self::Null(engine) => engine.init_producer(
+                transaction_id,
+                transaction_timeout_ms,
+                producer_id,
+                producer_epoch,
+            ),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.init_producer(
                 transaction_id,
                 transaction_timeout_ms,
                 producer_id,
@@ -2725,6 +2827,11 @@ impl Storage for StorageContainer {
                 engine.txn_add_offsets(transaction_id, producer_id, producer_epoch, group_id)
             }
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => {
+                engine.txn_add_offsets(transaction_id, producer_id, producer_epoch, group_id)
+            }
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => {
                 engine.txn_add_offsets(transaction_id, producer_id, producer_epoch, group_id)
@@ -2765,6 +2872,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.txn_add_partitions(partitions),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.txn_add_partitions(partitions),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.txn_add_partitions(partitions),
 
@@ -2798,6 +2908,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.txn_offset_commit(offsets),
 
             Self::Null(engine) => engine.txn_offset_commit(offsets),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.txn_offset_commit(offsets),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.txn_offset_commit(offsets),
@@ -2842,6 +2955,11 @@ impl Storage for StorageContainer {
                 engine.txn_end(transaction_id, producer_id, producer_epoch, committed)
             }
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => {
+                engine.txn_end(transaction_id, producer_id, producer_epoch, committed)
+            }
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => {
                 engine.txn_end(transaction_id, producer_id, producer_epoch, committed)
@@ -2879,6 +2997,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.maintain(now),
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.maintain(now),
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.maintain(now),
 
@@ -2910,6 +3031,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.cluster_id().await,
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.cluster_id().await,
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.cluster_id().await,
 
@@ -2932,6 +3056,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.node().await,
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.node().await,
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.node().await,
 
@@ -2953,6 +3080,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.advertised_listener().await,
 
             Self::Null(engine) => engine.advertised_listener().await,
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.advertised_listener().await,
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.advertised_listener().await,
@@ -2978,6 +3108,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.delete_user_scram_credential(user, mechanism).await,
 
             Self::Null(engine) => engine.delete_user_scram_credential(user, mechanism).await,
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.delete_user_scram_credential(user, mechanism).await,
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.delete_user_scram_credential(user, mechanism).await,
@@ -3012,6 +3145,13 @@ impl Storage for StorageContainer {
             }
 
             Self::Null(engine) => {
+                engine
+                    .upsert_user_scram_credential(user, mechanism, credential)
+                    .await
+            }
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => {
                 engine
                     .upsert_user_scram_credential(user, mechanism, credential)
                     .await
@@ -3054,6 +3194,9 @@ impl Storage for StorageContainer {
 
             Self::Null(engine) => engine.user_scram_credential(user, mechanism).await,
 
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.user_scram_credential(user, mechanism).await,
+
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.user_scram_credential(user, mechanism).await,
 
@@ -3077,6 +3220,9 @@ impl Storage for StorageContainer {
             Self::Lite(engine) => engine.ping(),
 
             Self::Null(engine) => engine.ping(),
+
+            #[cfg(feature = "slack")]
+            Self::Slack(engine) => engine.ping(),
 
             #[cfg(feature = "postgres")]
             Self::Postgres(engine) => engine.ping(),
